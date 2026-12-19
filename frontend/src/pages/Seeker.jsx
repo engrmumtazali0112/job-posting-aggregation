@@ -358,7 +358,7 @@ const RESUME_MAX_MB = 5
 async function uploadResume(file) {
   const fd = new FormData(); fd.append('file', file)
   let res
-  try { res = await fetch('/api/seeker/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: fd }) }
+  try { res = await fetch(API + '/seeker/resume', { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() }, body: fd }) }
   catch { throw new Error('Cannot reach the server. Please try again.') }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Upload failed. Please try again.')
