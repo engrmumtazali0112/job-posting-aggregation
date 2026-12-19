@@ -1,8 +1,9 @@
 // Where the API lives. Leave VITE_API_URL empty to use the same origin ("/api"): the Vite dev proxy locally (vite.config.js)
-// and the rewrite in vercel.json (to the Render backend) in production. Set it only if the API is on another domain; then add
+// and the rewrite in vercel.json (to the Railway backend) in production. Set it only if the API is on another domain; then add
 // this site's address to CORS_ORIGINS on the server. Works whether it is "https://host" or "https://host/api".
 // (It used to fall back to http://localhost:8000, so a Vercel build without VITE_API_URL called the visitor's own computer.)
-const ROOT = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '').replace(/\/api$/, '')
+// VITE_API_BASE_URL is accepted as an alias of VITE_API_URL. Example (Railway frontend): VITE_API_URL=https://<backend>.up.railway.app
+const ROOT = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '').replace(/\/api$/, '')
 export const API = ROOT + '/api'
 
 export const getToken = () => sessionStorage.getItem('token')

@@ -1,7 +1,17 @@
+# Railway config for the BACKEND service.
+# Service Settings: Root Directory = backend, Railway Config File = /backend/railway.toml
+# (Railway does NOT look for this file inside the Root Directory; the absolute path must be set in Settings.)
 [build]
 builder = "RAILPACK"
 
 [deploy]
-startCommand = "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+# Runs once per deploy, in its own container, before the new version gets traffic.
+# If it fails (e.g. the database is unreachable) the deploy stops and the old version keeps running.
+preDeployCommand = ["python -m app.migrate"]
+# --proxy-headers + FORWARDED_ALLOW_IPS=* (Variables tab) = trust Railway's proxy for the real https scheme and client IP.
+# Single process on purpose: the APScheduler jobs run inside this process (see RUN_SCHEDULER).
+startCommand = "uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 120
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 10

@@ -1,0 +1,13 @@
+# Railway config for the FRONTEND service.
+# Service Settings: Root Directory = frontend, Railway Config File = /frontend/railway.toml
+# VITE_* variables are baked into the bundle at BUILD time: change them, then redeploy.
+[build]
+builder = "RAILPACK"
+buildCommand = "npm run build"
+
+[deploy]
+# serve -s = single-page-app mode: unknown paths (/jobs/12, /admin) fall back to index.html for React Router.
+startCommand = "npx serve -s dist -l tcp://0.0.0.0:$PORT"
+healthcheckPath = "/"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
