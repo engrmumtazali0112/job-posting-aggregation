@@ -6,6 +6,12 @@
 const ROOT = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '').replace(/\/api$/, '')
 export const API = ROOT + '/api'
 
+// Shown when an /api call gets the website's index.html instead of JSON: the build had no VITE_API_URL, so the
+// browser asked the frontend server (serve -s answers every path with index.html) instead of the backend.
+const HTML_INSTEAD_OF_API = 'The app could not reach its server (it got a web page instead of data). ' +
+  'The API address is missing from this build: set VITE_API_URL on the frontend service and redeploy it.'
+const isHtml = (res) => (res.headers.get('content-type') || '').includes('text/html')
+
 export const getToken = () => sessionStorage.getItem('token')
 export const setToken = (t) => (t ? sessionStorage.setItem('token', t) : sessionStorage.removeItem('token'))
 
@@ -20,6 +26,10 @@ async function request(path, { method = 'GET', body, form, formData } = {}) {
   let res
   try { res = await fetch(API + path, { method, headers, body: payload }) }
   catch { throw new Error('Cannot reach the server. Please try again.') }
+  if (isHtml(res)) {
+    console.error('[api] got HTML instead of JSON from', API + path, '- is VITE_API_URL set for this build?')
+    const e = new Error(HTML_INSTEAD_OF_API); e.status = res.status; e.code = 'api_url_misconfigured'; throw e
+  }
   if (!res.ok) {
     const DEFAULT = 'Something went wrong'
     let msg = DEFAULT, code
@@ -36,7 +46,9 @@ async function request(path, { method = 'GET', body, form, formData } = {}) {
 
 export async function api(path, opts) {
   const res = await request(path, opts)
-  return res.status === 204 ? null : res.json()
+  if (res.status === 204) return null
+  try { return await res.json() }
+  catch { throw new Error('The server sent an answer the app could not read. Please try again.') }
 }
 // For paginated endpoints: returns { items, total } using the X-Total-Count header
 export async function apiList(path) {
