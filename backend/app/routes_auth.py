@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .emailer import send_email
+from .emailer import EmailError, action_email_html, send_email
 from .models import User, Company
 from .security import hash_password, verify_password, create_token, current_user
 from .schemas import ForgotPasswordIn, ResetPasswordIn
@@ -76,15 +76,26 @@ def start_verification(user: User) -> str:
     return token
 
 
-def send_verification_email(user: User, token: str) -> str:
+EMAIL_FAILED = ("We could not send the email right now. Please try again in a few minutes. "
+                "If it keeps failing, contact the site admin (the server log has the reason).")
+EMAIL_OFF = "Sending email is not set up on this server yet, so no link could be sent. Please contact the site admin."
+
+
+def send_verification_email(user: User, token: str) -> tuple[str, bool | None]:
+    """Returns (link, result): True = sent, False = no email provider configured (link only logged), None = sending failed.
+    Failures are logged with the real reason by emailer.send_email; they are no longer hidden from the caller."""
     link = f"{settings.site_url.rstrip('/')}/verify-email/{token}"
+    name = user.full_name or "there"
+    text = (f"Hi {name},\n\nWelcome to JobBoard! Please confirm your email address by opening this link:\n\n"
+            f"{link}\n\nThe link works for {VERIFY_HOURS} hours. If you did not create this account you can ignore this email.")
+    html = action_email_html("Confirm your email", f"Hi {name}, welcome to JobBoard! Please confirm your email address to activate your account.",
+                             "Verify my email", link,
+                             f"The link works for {VERIFY_HOURS} hours. If you did not create this account you can ignore this email.")
     try:
-        send_email(user.email, "Verify your email for JobBoard",
-                   f"Hi {user.full_name or 'there'},\n\nWelcome to JobBoard! Please confirm your email address by opening this link:\n\n"
-                   f"{link}\n\nThe link works for {VERIFY_HOURS} hours. If you did not create this account you can ignore this email.")
-    except Exception as exc:                                       # the account exists; the user can ask for a new link
-        print("[auth] could not send verification email:", repr(exc))
-    return link
+        return link, send_email(user.email, "Verify your email for JobBoard", text, html)
+    except EmailError as exc:                                      # the account exists; the user can ask for a new link
+        print(f"[auth] verification email to {user.email} FAILED: {exc}")
+        return link, None
 
 
 @router.post("/register", status_code=201)
@@ -103,9 +114,12 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     who = user.full_name or (data.company_name if data.role == "employer" else None) or user.email
     notify_admins(db, f"New user registered: {who} ({'employer' if data.role == 'employer' else 'job seeker'}).", "/admin/users")
     db.commit()
-    link = send_verification_email(user, token)                    # after the commit, so a failed save never sends a link
+    link, sent = send_verification_email(user, token)              # after the commit, so a failed save never sends a link
     out = {"id": user.id, "email": user.email, "role": user.role,
-           "verification_required": settings.require_email_verification}
+           "verification_required": settings.require_email_verification,
+           "email_sent": bool(sent)}
+    if not sent and settings.require_email_verification:
+        out["email_error"] = EMAIL_FAILED if sent is None else EMAIL_OFF
     if settings.environment != "production":
         out["dev_verify_url"] = link                               # lets you test locally without a mail server
     return out
@@ -128,13 +142,19 @@ def verify_email(token: str, db: Session = Depends(get_db)):
 
 @router.post("/resend-verification")
 def resend_verification(data: EmailIn, db: Session = Depends(get_db)):
-    """Always answers the same, so it cannot be used to find out which emails have accounts."""
+    """Unknown or already-verified emails get the same answer as a successful send, so it cannot be used to find out which
+    emails have accounts. A real sending failure is reported (502/503) instead of pretending a link is on its way."""
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if user and needs_verification(user):
-        if not user.verification_sent_at or _utcnow() - user.verification_sent_at >= RESEND_COOLDOWN:
-            token = start_verification(user)
-            db.commit()
-            send_verification_email(user, token)
+        if user.verification_sent_at and _utcnow() - user.verification_sent_at < RESEND_COOLDOWN:
+            raise HTTPException(429, "A link was just sent. Please wait a minute before asking for another one.")
+        token = start_verification(user)
+        db.commit()
+        _, sent = send_verification_email(user, token)
+        if sent is None:
+            raise HTTPException(502, EMAIL_FAILED)
+        if sent is False and settings.environment == "production":
+            raise HTTPException(503, EMAIL_OFF)
     return {"ok": True}
 
 
@@ -147,14 +167,20 @@ def start_password_reset(user: User) -> str:
     return token
 
 
-def send_reset_email(user: User, token: str) -> None:
+def send_reset_email(user: User, token: str) -> bool | None:
+    """Same result values as send_verification_email."""
     link = f"{settings.site_url.rstrip('/')}/reset-password/{token}"
+    name = user.full_name or "there"
+    footer = f"The link works for {RESET_HOURS} hour. If you did not ask for this you can ignore this email; your password stays the same."
+    text = (f"Hi {name},\n\nWe received a request to reset your JobBoard password. Open this link to choose a new one:\n\n"
+            f"{link}\n\n{footer}")
+    html = action_email_html("Reset your password", f"Hi {name}, we received a request to reset your JobBoard password.",
+                             "Choose a new password", link, footer)
     try:
-        send_email(user.email, "Reset your JobBoard password",
-                   f"Hi {user.full_name or 'there'},\n\nWe received a request to reset your JobBoard password. Open this link to choose a new one:\n\n"
-                   f"{link}\n\nThe link works for {RESET_HOURS} hour. If you did not ask for this you can ignore this email; your password stays the same.")
-    except Exception as exc:
-        print("[auth] could not send reset email:", repr(exc))
+        return send_email(user.email, "Reset your JobBoard password", text, html)
+    except EmailError as exc:
+        print(f"[auth] reset email to {user.email} FAILED: {exc}")
+        return None
 
 
 @router.post("/forgot-password")
@@ -165,7 +191,8 @@ def forgot_password(data: ForgotPasswordIn, db: Session = Depends(get_db)):
         if not user.reset_sent_at or _utcnow() - user.reset_sent_at >= RESEND_COOLDOWN:
             token = start_password_reset(user)
             db.commit()
-            send_reset_email(user, token)
+            if send_reset_email(user, token) is None:
+                raise HTTPException(502, EMAIL_FAILED)
     return {"ok": True}
 
 

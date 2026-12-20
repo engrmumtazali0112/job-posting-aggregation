@@ -1,5 +1,5 @@
 from pathlib import Path
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent      # .../backend
@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     telegram_share_aggregated: bool = False   # employer jobs are always shared
     # Address of the FRONTEND, used for the links in verification / password-reset / job-alert emails and Telegram posts.
     # Local: http://localhost:5173   Production: https://job-board-frontend-opal.vercel.app   (a trailing / is removed)
-    site_url: str = "http://localhost:5173"
+    # FRONTEND_URL is accepted as another name for the same setting.
+    site_url: str = Field("http://localhost:5173", validation_alias=AliasChoices("SITE_URL", "FRONTEND_URL", "site_url"))
     stale_job_days: int = 30
     upload_dir: str = "uploads"               # resumes are stored here (swap for S3/R2 later, see storage.py)
     max_upload_mb: int = 5
@@ -34,6 +35,10 @@ class Settings(BaseSettings):
     smtp_password: str = ""                   # for Gmail a 16-character App Password, NOT your normal password
     smtp_from_email: str = ""                 # the From address; empty = same as smtp_user (Gmail always sends from the logged-in account)
     smtp_from_name: str = "JobBoard"          # the name recipients see
+    # HTTPS email APIs. Railway blocks SMTP on Free/Trial/Hobby plans, so use one of these there (see emailer.py).
+    email_provider: str = "auto"              # auto | brevo | resend | smtp ; auto = brevo key, else resend key, else SMTP
+    brevo_api_key: str = ""                   # https://app.brevo.com/settings/keys/api ; SMTP_FROM_EMAIL must be a verified Brevo sender
+    resend_api_key: str = ""                  # https://resend.com/api-keys ; needs your own verified domain to mail other people
     # --- AI article generation (Groq) ---
     groq_api_key: str = ""                    # https://console.groq.com/keys ; empty = no articles are generated
     groq_model: str = "openai/gpt-oss-120b"   # the Llama 3 models are not offered to this account; list the ids your key can use at GET https://api.groq.com/openai/v1/models
@@ -59,7 +64,7 @@ class Settings(BaseSettings):
     # utf-8-sig also copes with a .env that was saved with a byte-order mark. Real OS environment variables (Render) still win.
     model_config = {"env_file": (str(BACKEND_DIR / ".env"), ".env"), "env_file_encoding": "utf-8-sig", "extra": "ignore"}
 
-    @field_validator("smtp_host", "smtp_user", "smtp_password", "smtp_from_email", "site_url", "openrouter_api_key",
+    @field_validator("smtp_host", "smtp_user", "smtp_password", "smtp_from_email", "site_url", "email_provider", "brevo_api_key", "resend_api_key", "openrouter_api_key",
                      "groq_api_key", "linkedin_access_token", "linkedin_author_urn", "linkedin_client_id", "linkedin_client_secret", "linkedin_company_id", "twitter_access_token", "twitter_bearer_token", "facebook_page_id", "facebook_page_token", mode="before")
     @classmethod
     def _clean(cls, v):
@@ -74,6 +79,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+if settings.environment == "production" and ("localhost" in settings.site_url or "127.0.0.1" in settings.site_url):
+    print("[config] WARNING: SITE_URL (or FRONTEND_URL) is", settings.site_url, "- emailed verify/reset links will point at localhost. "
+          "Set it to the public frontend address.")
 
 if settings.environment == "production" and settings.secret_key == "dev-secret-change-me":
     raise RuntimeError("SECRET_KEY must be set in production")

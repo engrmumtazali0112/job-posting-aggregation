@@ -57,7 +57,7 @@ export function PasswordField({ label, value, onChange, onBlur, autoComplete, er
   )
 }
 
-// Asks the server for a new verification link (the answer is always the same, so it never reveals which emails have accounts).
+// Asks the server for a new verification link. Unknown emails get the normal answer; a real sending failure shows as an error.
 function ResendVerification({ email }) {
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
   const go = async () => {
@@ -233,11 +233,13 @@ function checkRegister(f, role) {
   return e
 }
 
-function CheckEmail({ email, devUrl }) {
+function CheckEmail({ email, devUrl, emailError }) {
   return (
     <div className="ax-done">
       <h2>Check your email</h2>
-      <p>We sent a verification link to <b>{email}</b>. Open it to activate your account, then log in.</p>
+      {emailError
+        ? <div className="alert" role="alert">Your account was created, but the verification email to <b>{email}</b> could not be sent. {emailError}</div>
+        : <p>We sent a verification link to <b>{email}</b>. Open it to activate your account, then log in.</p>}
       {devUrl && <p className="ax-hint">Local testing only: <a className="link" href={devUrl}>open the verification link</a></p>}
       <ResendVerification email={email} />
       <Link className="btn btn-primary" to="/login">Go to log in</Link>
@@ -266,7 +268,7 @@ function RegisterForm({ role }) {
       const body = { email, password: f.password, role, full_name }
       if (role === 'employer') { body.company_name = f.company_name.trim(); body.website = f.website.trim() || null }
       const r = await api('/auth/register', { method: 'POST', body })
-      if (r.verification_required) { setSent({ email, devUrl: r.dev_verify_url }); return }      // verify first, then log in
+      if (r.verification_required) { setSent({ email, devUrl: r.dev_verify_url, emailError: r.email_error }); return }      // verify first, then log in
       const me = await login(email, f.password)
       if (me) nav(home(me))
     } catch (x) { setErr(x.message) } finally { setBusy(false) }
