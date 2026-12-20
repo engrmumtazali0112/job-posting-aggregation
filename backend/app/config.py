@@ -29,15 +29,8 @@ class Settings(BaseSettings):
     stale_job_days: int = 30
     upload_dir: str = "uploads"               # resumes are stored here (swap for S3/R2 later, see storage.py)
     max_upload_mb: int = 5
-    smtp_host: str = ""                       # e.g. smtp.gmail.com ; empty = emails are only printed to the log, not sent
-    smtp_port: int = 587                      # 587 = STARTTLS (Gmail, most providers), 465 = SSL
-    smtp_user: str = ""                       # the login, for Gmail your full address
-    smtp_password: str = ""                   # for Gmail a 16-character App Password, NOT your normal password
-    smtp_from_email: str = ""                 # the From address; empty = same as smtp_user (Gmail always sends from the logged-in account)
-    smtp_from_name: str = "JobBoard"          # the name recipients see
-    # Resend HTTPS API (production). Railway blocks SMTP on Free/Trial/Hobby plans; see emailer.py.
-    email_provider: str = "auto"              # auto | resend | smtp ; auto = Resend if RESEND_API_KEY is set, else SMTP
-    resend_api_key: str = ""                  # https://resend.com/api-keys (starts with re_)
+    # --- email: Resend HTTPS API only (Railway blocks SMTP). Old SMTP_* variables are ignored. ---
+    resend_api_key: str = ""                  # https://resend.com/api-keys (starts with re_); empty = emails are only printed to the log
     # onboarding@resend.dev only delivers to your own Resend account address; verify a domain in Resend to email anyone.
     email_from: str = "JobBoard <onboarding@resend.dev>"
     # --- AI article generation (Groq) ---
@@ -65,7 +58,7 @@ class Settings(BaseSettings):
     # utf-8-sig also copes with a .env that was saved with a byte-order mark. Real OS environment variables (Render) still win.
     model_config = {"env_file": (str(BACKEND_DIR / ".env"), ".env"), "env_file_encoding": "utf-8-sig", "extra": "ignore"}
 
-    @field_validator("smtp_host", "smtp_user", "smtp_password", "smtp_from_email", "site_url", "email_provider", "resend_api_key", "email_from", "openrouter_api_key",
+    @field_validator("site_url", "resend_api_key", "email_from", "openrouter_api_key",
                      "groq_api_key", "linkedin_access_token", "linkedin_author_urn", "linkedin_client_id", "linkedin_client_secret", "linkedin_company_id", "twitter_access_token", "twitter_bearer_token", "facebook_page_id", "facebook_page_token", mode="before")
     @classmethod
     def _clean(cls, v):

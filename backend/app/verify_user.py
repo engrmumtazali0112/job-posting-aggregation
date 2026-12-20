@@ -3,13 +3,15 @@
     python -m app.verify_user someone@example.com            -> sets is_verified = true (no email needed)
     python -m app.verify_user someone@example.com --resend   -> creates a new link and emails it (also prints the link)
 
-Run it in the Railway backend service (railway ssh, or the service's console) so it uses the production DATABASE_URL.
+It changes the database that DATABASE_URL points to. On your own PC that is your local SQLite file unless you set
+$env:DATABASE_URL to the Railway Postgres PUBLIC url first. On Railway, run it in the BACKEND service
+(railway ssh --service job-posting-aggregation); the frontend service has no Python.
 """
 import sys
 
 from sqlalchemy import select
 
-from .database import SessionLocal
+from .database import SessionLocal, engine
 from .models import User
 
 
@@ -19,6 +21,9 @@ def main() -> int:
         print("Usage: python -m app.verify_user <email> [--resend]")
         return 2
     email = args[0].strip().lower()
+    print("Database:", engine.url.render_as_string(hide_password=True))
+    if engine.url.get_backend_name() == "sqlite":
+        print("  NOTE: this is a LOCAL SQLite file, not Railway Postgres. Changes here do not affect the live site.")
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == email))
         if not user:
