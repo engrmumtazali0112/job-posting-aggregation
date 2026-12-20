@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { Shell, PasswordField } from './Auth.jsx'
 
@@ -18,7 +18,8 @@ function check(pw, confirm) {
 }
 
 export default function ResetPassword() {
-  const { token } = useParams(); const nav = useNavigate()
+  const params = useParams(); const [search] = useSearchParams(); const nav = useNavigate()
+  const token = params.token || search.get('token') || ''          // /reset-password?token=... (new) or /reset-password/<token> (old emails)
   const [pw, setPw] = useState(''); const [confirm, setConfirm] = useState('')
   const [seen, setSeen] = useState({}); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [dead, setDead] = useState(false)
   const errors = check(pw, confirm)

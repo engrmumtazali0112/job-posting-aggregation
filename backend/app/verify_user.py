@@ -33,6 +33,8 @@ def main() -> int:
             print("Verification link (valid 48 hours):", link)
             return 0 if sent else 1
         user.is_verified = True
+        user.verification_token = None
+        user.verification_sent_at = None
         db.commit()
         print("Verified:", email, "- this account can log in now.")
     return 0

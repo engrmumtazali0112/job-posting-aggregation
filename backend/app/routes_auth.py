@@ -10,7 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .emailer import EmailError, action_email_html, send_email
+from urllib.parse import quote
+from .emailer import EmailError, send_password_reset_email, send_verification_email as _email_verification_link
 from .models import User, Company
 from .security import hash_password, verify_password, create_token, current_user
 from .schemas import ForgotPasswordIn, ResetPasswordIn
@@ -18,9 +19,8 @@ from .services import notify_admins
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-VERIFY_HOURS = 48                           # how long an emailed verification link works
+from .emailer import VERIFY_HOURS, RESET_HOURS      # how long emailed verification / password-reset links work
 RESEND_COOLDOWN = timedelta(seconds=60)     # at most one new link per minute
-RESET_HOURS = 1                             # how long an emailed password-reset link works
 
 
 class RegisterIn(BaseModel):
@@ -81,18 +81,17 @@ EMAIL_FAILED = ("We could not send the email right now. Please try again in a fe
 EMAIL_OFF = "Sending email is not set up on this server yet, so no link could be sent. Please contact the site admin."
 
 
+def _frontend_link(path: str, token: str) -> str:
+    """e.g. https://frontend.../verify-email?token=...  (the React pages also accept the older /verify-email/<token>)."""
+    return f"{settings.frontend_url.rstrip('/')}/{path}?token={quote(token)}"
+
+
 def send_verification_email(user: User, token: str) -> tuple[str, bool | None]:
     """Returns (link, result): True = sent, False = no email provider configured (link only logged), None = sending failed.
-    Failures are logged with the real reason by emailer.send_email; they are no longer hidden from the caller."""
-    link = f"{settings.site_url.rstrip('/')}/verify-email/{token}"
-    name = user.full_name or "there"
-    text = (f"Hi {name},\n\nWelcome to JobBoard! Please confirm your email address by opening this link:\n\n"
-            f"{link}\n\nThe link works for {VERIFY_HOURS} hours. If you did not create this account you can ignore this email.")
-    html = action_email_html("Confirm your email", f"Hi {name}, welcome to JobBoard! Please confirm your email address to activate your account.",
-                             "Verify my email", link,
-                             f"The link works for {VERIFY_HOURS} hours. If you did not create this account you can ignore this email.")
+    Failures are logged with the real reason by emailer.send_email; they are not hidden from the caller."""
+    link = _frontend_link("verify-email", token)
     try:
-        return link, send_email(user.email, "Verify your email for JobBoard", text, html)
+        return link, _email_verification_link(user.email, link, user.full_name)
     except EmailError as exc:                                      # the account exists; the user can ask for a new link
         print(f"[auth] verification email to {user.email} FAILED: {exc}")
         return link, None
@@ -127,15 +126,16 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
 
 @router.get("/verify/{token}")
 def verify_email(token: str, db: Session = Depends(get_db)):
-    """Opened from the link in the email (the React page /verify-email/:token calls this). Safe to open twice."""
+    """Opened from the link in the email (the React page /verify-email?token=... calls this). The token works once."""
     user = db.scalar(select(User).where(User.verification_token == _digest(token)))
     if not user:
-        raise HTTPException(400, "This verification link is not valid. Request a new one from the login page.")
-    if user.is_verified:
-        return {"ok": True, "email": user.email}
-    if user.verification_sent_at and _utcnow() - user.verification_sent_at > timedelta(hours=VERIFY_HOURS):
+        raise HTTPException(400, "This verification link is not valid or was already used. "
+                                 "If you already verified, just log in; otherwise request a new link from the login page.")
+    if not user.is_verified and user.verification_sent_at and _utcnow() - user.verification_sent_at > timedelta(hours=VERIFY_HOURS):
         raise HTTPException(400, "This verification link has expired. Request a new one from the login page.")
     user.is_verified = True
+    user.verification_token = None             # one use only
+    user.verification_sent_at = None
     db.commit()
     return {"ok": True, "email": user.email}
 
@@ -169,15 +169,8 @@ def start_password_reset(user: User) -> str:
 
 def send_reset_email(user: User, token: str) -> bool | None:
     """Same result values as send_verification_email."""
-    link = f"{settings.site_url.rstrip('/')}/reset-password/{token}"
-    name = user.full_name or "there"
-    footer = f"The link works for {RESET_HOURS} hour. If you did not ask for this you can ignore this email; your password stays the same."
-    text = (f"Hi {name},\n\nWe received a request to reset your JobBoard password. Open this link to choose a new one:\n\n"
-            f"{link}\n\n{footer}")
-    html = action_email_html("Reset your password", f"Hi {name}, we received a request to reset your JobBoard password.",
-                             "Choose a new password", link, footer)
     try:
-        return send_email(user.email, "Reset your JobBoard password", text, html)
+        return send_password_reset_email(user.email, _frontend_link("reset-password", token), user.full_name)
     except EmailError as exc:
         print(f"[auth] reset email to {user.email} FAILED: {exc}")
         return None

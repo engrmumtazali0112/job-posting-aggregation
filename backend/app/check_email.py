@@ -16,21 +16,23 @@ def main() -> int:
     print(".env file      :", env, "(found)" if env.exists() else "(NOT FOUND - create it next to requirements.txt)")
     print("environment    :", settings.environment)
     print("EMAIL_PROVIDER :", settings.email_provider, "-> using:", s["provider"])
-    print("BREVO_API_KEY  :", s["brevo_api_key"])
     print("RESEND_API_KEY :", s["resend_api_key"])
+    print("EMAIL_FROM     :", s["email_from"])
+    if s["provider"] == "resend" and "resend.dev" in s["email_from"]:
+        print("  NOTE: onboarding@resend.dev only delivers to the address of your own Resend account.")
     print("SMTP_HOST      :", s["host"])
     print("SMTP_PORT      :", s["port"])
     print("SMTP_USER      :", s["user"])
     print("SMTP_PASSWORD  :", s["password"], "(Gmail App Passwords have 16)")
     print("From           :", s["from"])
     print("SITE_URL       :", settings.site_url)
-    print("  verify link  :", f"{settings.site_url}/verify-email/<token>")
-    print("  reset link   :", f"{settings.site_url}/reset-password/<token>")
+    print("  verify link  :", f"{settings.site_url}/verify-email?token=<token>")
+    print("  reset link   :", f"{settings.site_url}/reset-password?token=<token>")
     if "vercel.app" in settings.site_url and settings.environment != "production":
         print("  NOTE: SITE_URL points at Vercel. For local testing set SITE_URL=http://localhost:5173")
     if not s["configured"]:
         print("\nNo email provider is configured: emails are only printed to the server log. "
-              "Set BREVO_API_KEY (or RESEND_API_KEY, or SMTP_HOST/SMTP_USER/SMTP_PASSWORD) plus SMTP_FROM_EMAIL.")
+              "Set RESEND_API_KEY (and EMAIL_FROM), or SMTP_HOST/SMTP_USER/SMTP_PASSWORD for local testing.")
         return 1
     if len(sys.argv) < 2:
         print("\nSettings look complete. Add an address to send a test:  python -m app.check_email you@gmail.com")

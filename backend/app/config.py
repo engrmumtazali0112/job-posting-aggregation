@@ -35,10 +35,11 @@ class Settings(BaseSettings):
     smtp_password: str = ""                   # for Gmail a 16-character App Password, NOT your normal password
     smtp_from_email: str = ""                 # the From address; empty = same as smtp_user (Gmail always sends from the logged-in account)
     smtp_from_name: str = "JobBoard"          # the name recipients see
-    # HTTPS email APIs. Railway blocks SMTP on Free/Trial/Hobby plans, so use one of these there (see emailer.py).
-    email_provider: str = "auto"              # auto | brevo | resend | smtp ; auto = brevo key, else resend key, else SMTP
-    brevo_api_key: str = ""                   # https://app.brevo.com/settings/keys/api ; SMTP_FROM_EMAIL must be a verified Brevo sender
-    resend_api_key: str = ""                  # https://resend.com/api-keys ; needs your own verified domain to mail other people
+    # Resend HTTPS API (production). Railway blocks SMTP on Free/Trial/Hobby plans; see emailer.py.
+    email_provider: str = "auto"              # auto | resend | smtp ; auto = Resend if RESEND_API_KEY is set, else SMTP
+    resend_api_key: str = ""                  # https://resend.com/api-keys (starts with re_)
+    # onboarding@resend.dev only delivers to your own Resend account address; verify a domain in Resend to email anyone.
+    email_from: str = "JobBoard <onboarding@resend.dev>"
     # --- AI article generation (Groq) ---
     groq_api_key: str = ""                    # https://console.groq.com/keys ; empty = no articles are generated
     groq_model: str = "openai/gpt-oss-120b"   # the Llama 3 models are not offered to this account; list the ids your key can use at GET https://api.groq.com/openai/v1/models
@@ -64,13 +65,17 @@ class Settings(BaseSettings):
     # utf-8-sig also copes with a .env that was saved with a byte-order mark. Real OS environment variables (Render) still win.
     model_config = {"env_file": (str(BACKEND_DIR / ".env"), ".env"), "env_file_encoding": "utf-8-sig", "extra": "ignore"}
 
-    @field_validator("smtp_host", "smtp_user", "smtp_password", "smtp_from_email", "site_url", "email_provider", "brevo_api_key", "resend_api_key", "openrouter_api_key",
+    @field_validator("smtp_host", "smtp_user", "smtp_password", "smtp_from_email", "site_url", "email_provider", "resend_api_key", "email_from", "openrouter_api_key",
                      "groq_api_key", "linkedin_access_token", "linkedin_author_urn", "linkedin_client_id", "linkedin_client_secret", "linkedin_company_id", "twitter_access_token", "twitter_bearer_token", "facebook_page_id", "facebook_page_token", mode="before")
     @classmethod
     def _clean(cls, v):
         if isinstance(v, str):                # stray spaces or quotes pasted around a value would break login / links
             v = v.strip().strip("\"'").strip()
         return v
+
+    @property
+    def frontend_url(self) -> str:            # same value as site_url (env SITE_URL or FRONTEND_URL)
+        return self.site_url
 
     @field_validator("site_url", mode="after")
     @classmethod

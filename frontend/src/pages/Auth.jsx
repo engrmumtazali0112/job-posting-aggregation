@@ -151,24 +151,33 @@ export function Login() {
   )
 }
 
-// Opened from the link in the verification email: /verify-email/:token
+// A token works once, so the request is shared if React runs the effect twice (StrictMode in development).
+const verifyCalls = new Map()
+const verifyOnce = (token) => {
+  if (!verifyCalls.has(token)) verifyCalls.set(token, api('/auth/verify/' + encodeURIComponent(token)))
+  return verifyCalls.get(token)
+}
+
+// Opened from the link in the verification email: /verify-email?token=... (older emails: /verify-email/<token>)
 export function VerifyEmail() {
-  const { token } = useParams()
+  const params = useParams(); const [search] = useSearchParams(); const nav = useNavigate()
+  const token = params.token || search.get('token') || ''
   const [st, setSt] = useState({ s: 'loading', msg: '' })
   useEffect(() => {
-    let off = false
-    api('/auth/verify/' + encodeURIComponent(token))
-      .then(() => { if (!off) setSt({ s: 'ok', msg: '' }) })
+    if (!token) { setSt({ s: 'err', msg: 'This verification link is incomplete. Open the full link from the email.' }); return }
+    let off = false, timer
+    verifyOnce(token)
+      .then(() => { if (!off) { setSt({ s: 'ok', msg: '' }); timer = setTimeout(() => nav('/login', { replace: true }), 4000) } })
       .catch((e) => { if (!off) setSt({ s: 'err', msg: e.message }) })
-    return () => { off = true }
-  }, [token])
+    return () => { off = true; clearTimeout(timer) }
+  }, [token, nav])
   return (
     <Shell title="Email verification" sub="" foot={<>Back to <Link to="/login">log in</Link></>}
       art={{ h: 'Almost there', p: 'Verifying your email keeps your account and your applications safe.', points: ['One click to confirm', 'Your account stays private', 'Then log in and get started'] }}>
       <div className="ax-done">
         {st.s === 'loading' && <p role="status">Verifying your email…</p>}
         {st.s === 'ok' && <>
-          <div className="alert ok" role="status">Your email is verified. You can log in now.</div>
+          <div className="alert ok" role="status">Email verified successfully. Taking you to the login page…</div>
           <Link className="btn btn-primary" to="/login">Go to log in</Link></>}
         {st.s === 'err' && <>
           <div className="alert" role="alert">{st.msg}</div>
